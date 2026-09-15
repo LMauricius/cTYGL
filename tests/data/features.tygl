@@ -1,0 +1,56 @@
+# Numbers, strings and merging in one file
+
+Numbers: {
+    Plain: 1_000_000
+    Negative: -42
+    Signed: +7
+    Fraction: 3.14
+    Science: 6.02_+23
+    Binary: 0b10_1100_0101
+    Binary exponent: 0b1_+9
+    Octal: 0o755
+    Hexadecimal: 0xFF
+    Small: 100_-2
+    United: 5.5km
+}
+
+Strings: {
+    Simple: AB+
+    Quoted: "John said \"Hello world!\""
+    Apostrophes: 'a "quoted" word'
+    Escaped: "tab\there\nand a line"
+    Unicode: "é\U0001F600"
+    Hash inside: not#a#comment # but this is a comment
+}
+
+Tuples: {
+    Color: rgb 240 98 146
+    Empty:
+    Multiline: 1 two \
+        3.0 0b1_+2 "five"
+}
+
+Raw: {
+    Inline: "
+             Enjoyed the scenic route.
+             Planning to bring friends next time.
+            "
+    On its own line: \
+        "
+         First line.
+         Second line.
+        "
+}
+
+User: {
+    Name: "John"
+    Status: {
+        Attempts: 3
+    }
+}
+User: {
+    Quote: "I'm the best!"
+    Status: {
+        Playtime: 5h 47min
+    }
+}

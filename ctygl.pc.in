@@ -1,0 +1,10 @@
+prefix=@prefix@
+exec_prefix=@exec_prefix@
+libdir=@libdir@
+includedir=@includedir@
+
+Name: libCTYGL
+Description: Parser for the TYGL configuration language
+Version: @PACKAGE_VERSION@
+Libs: -L${libdir} -lCTYGL
+Cflags: -I${includedir}

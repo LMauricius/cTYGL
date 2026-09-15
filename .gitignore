@@ -53,3 +53,23 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Autotools
+/autom4te.cache/
+/build-aux/
+/m4/
+/aclocal.m4
+/configure
+/config.h
+/config.h.in
+/config.log
+/config.status
+/ctygl.pc
+/libtool
+/stamp-h1
+Makefile
+Makefile.in
+.deps/
+.dirstamp
+.libs/
+/libctygl-*.tar.gz
