@@ -57,27 +57,24 @@ static void consume_newline(CTYGLParser *parser)
     ctygl_count_line(parser);
 }
 
-/* Skips the rest of the line, the terminator excluded. */
-static void skip_comment(CTYGLParser *parser)
-{
-    while (parser->cursor < parser->end && !ctygl_is_newline(*parser->cursor))
-        parser->cursor++;
-}
-
-/* Moves to the next byte that carries content, over blanks, comments and empty lines. */
-static void skip_to_content(CTYGLParser *parser)
+/* Moves to the next byte that carries content, over blanks, comments and empty lines.
+   0 on a malformed comment. */
+static int skip_to_content(CTYGLParser *parser)
 {
     for (;;) {
         skip_blanks(parser);
         if (parser->cursor >= parser->end)
-            return;
-        if (*parser->cursor == '#')
-            skip_comment(parser);
-        if (parser->cursor < parser->end && ctygl_is_newline(*parser->cursor)) {
+            return 1;
+        if (*parser->cursor == '(') {
+            if (!ctygl_skip_comment(parser))
+                return 0;
+            continue;
+        }
+        if (ctygl_is_newline(*parser->cursor)) {
             consume_newline(parser);
             continue;
         }
-        return;
+        return 1;
     }
 }
 
@@ -158,10 +155,6 @@ static int parse_value(CTYGLParser *parser)
             return 0;
         value.type = CTYGL_TYPE_STRING;
         break;
-    case '(':
-    case ')':
-        return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, parser->cursor,
-                          "this character is reserved, write it as an escape sequence");
     default:
         /* A digit starts a number, and so does a sign that a digit follows. */
         if (ctygl_is_digit(c) || ((c == '+' || c == '-') && parser->cursor + 1 < parser->end &&
@@ -185,41 +178,50 @@ static int parse_value(CTYGLParser *parser)
 
 /*
  * Parses a tuple: values separated by whitespace, ending with the line unless a
- * backslash continues it below. The values are gathered on the value stack and
- * moved into the arena as one run.
+ * backslash continues it below. Comments sit anywhere but never end the line.
+ * The values are gathered on the value stack and moved into the arena as one run.
  */
 static int parse_tuple(CTYGLParser *parser, CTYGLTuple *out)
 {
     size_t base = parser->values.count;
     uint32_t count;
     CTYGLValue *values;
+    int spaced = 1; /* a blank or continuation since the last value; comments don't count */
 
     for (;;) {
+        const char *before = parser->cursor;
+
         skip_blanks(parser);
+        spaced |= parser->cursor != before;
         if (parser->cursor >= parser->end)
             break;
 
         if (at_continuation(parser)) {
             parser->cursor++;
             consume_newline(parser);
+            spaced = 1;
             continue;
         }
-        if (*parser->cursor == '#')
-            skip_comment(parser);
-        if (parser->cursor >= parser->end || ctygl_is_newline(*parser->cursor))
+        if (*parser->cursor == '(') {
+            if (!ctygl_skip_comment(parser))
+                return 0;
+            continue;
+        }
+        if (ctygl_is_newline(*parser->cursor) || *parser->cursor == '}' ||
+            *parser->cursor == ']')
             break;
-        if (*parser->cursor == '}' || *parser->cursor == ']')
-            break;
+        if (*parser->cursor == ')')
+            return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, parser->cursor,
+                              "')' without an open comment");
+
+        /* The separating space is part of the syntax, and a comment alone is not one. */
+        if (!spaced)
+            return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, parser->cursor,
+                              "values of a tuple are separated by a space");
 
         if (!parse_value(parser))
             return 0;
-
-        /* The separating space is part of the syntax, not a convenience. */
-        if (parser->cursor < parser->end && !ctygl_is_blank(*parser->cursor) &&
-            !ctygl_is_newline(*parser->cursor) && *parser->cursor != '}' &&
-            *parser->cursor != ']')
-            return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, parser->cursor,
-                              "values of a tuple are separated by a space");
+        spaced = 0;
     }
 
     count = (uint32_t)(parser->values.count - base);
@@ -251,7 +253,8 @@ static int parse_dict_body(CTYGLParser *parser, int is_root, CTYGLDict *out)
     for (;;) {
         CTYGLBuildField entry;
 
-        skip_to_content(parser);
+        if (!skip_to_content(parser))
+            return 0;
 
         if (parser->cursor >= parser->end) {
             if (!is_root)
@@ -296,7 +299,8 @@ static int parse_list_body(CTYGLParser *parser, CTYGLList *out)
     for (;;) {
         CTYGLTuple item;
 
-        skip_to_content(parser);
+        if (!skip_to_content(parser))
+            return 0;
 
         if (parser->cursor >= parser->end)
             return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, parser->cursor,

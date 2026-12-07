@@ -1,4 +1,4 @@
-# Numbers, strings and merging in one file
+(Numbers, strings, comments and merging in one file)
 
 Numbers: {
     Plain: 1_000_000
@@ -20,7 +20,7 @@ Strings: {
     Apostrophes: 'a "quoted" word'
     Escaped: "tab\there\nand a line"
     Unicode: "é\U0001F600"
-    Hash inside: not#a#comment # but this is a comment
+    Hash inside: not#a#comment (but this is a comment)
 }
 
 Tuples: {
@@ -28,6 +28,18 @@ Tuples: {
     Empty:
     Multiline: 1 two \
         3.0 0b1_+2 "five"
+}
+
+Comments: {
+    Glued: 75kg(approximately) 80kg
+    Nested: 1 (outer (inner) \) "quotes" mean nothing) 2
+    Spanning: 9.8 (
+        The second score was removed
+        after the review.
+    ) 9.1
+    Weight (in kg): 75
+    Mass (in kg) of Earth: 5.97219_+24
+    (a line with only a comment)
 }
 
 Raw: {

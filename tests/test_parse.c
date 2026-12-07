@@ -164,11 +164,13 @@ static void check_features(const CTYGLDict *root)
     const CTYGLDict *strings = ctygl_value_dict(value_of(root, "Strings"));
     const CTYGLDict *tuples = ctygl_value_dict(value_of(root, "Tuples"));
     const CTYGLDict *raw = ctygl_value_dict(value_of(root, "Raw"));
+    const CTYGLDict *comments = ctygl_value_dict(value_of(root, "Comments"));
     const CTYGLDict *user = ctygl_value_dict(value_of(root, "User"));
     const CTYGLTuple *tuple;
 
-    check(numbers && strings && tuples && raw && user, "every section is a dictionary");
-    if (!numbers || !strings || !tuples || !raw || !user)
+    check(numbers && strings && tuples && raw && comments && user,
+          "every section is a dictionary");
+    if (!numbers || !strings || !tuples || !raw || !comments || !user)
         return;
 
     check_int(numbers, "Plain", 1000000);
@@ -191,6 +193,17 @@ static void check_features(const CTYGLDict *root)
     check_text(strings, "Escaped", "tab\there\nand a line");
     check_text(strings, "Unicode", "\xC3\xA9\xF0\x9F\x98\x80");
     check_text(strings, "Hash inside", "not#a#comment");
+
+    tuple = ctygl_dict_find_cstr(comments, "Glued");
+    check(tuple && tuple->count == 2, "a glued comment is a space");
+    tuple = ctygl_dict_find_cstr(comments, "Nested");
+    check(tuple && tuple->count == 2, "nested parentheses stay in the comment");
+    tuple = ctygl_dict_find_cstr(comments, "Spanning");
+    check(tuple && tuple->count == 2, "a multiline comment continues the tuple");
+    check(ctygl_dict_find_cstr(comments, "Weight") != NULL, "a comment is trimmed off a name");
+    check(ctygl_dict_find_cstr(comments, "Mass of Earth") != NULL,
+          "a comment inside a name collapses into one space");
+    check(ctygl_dict_count(comments) == 5, "a comment line holds no field");
 
     tuple = ctygl_dict_find_cstr(tuples, "Color");
     check(tuple && tuple->count == 4, "Color is a tuple of four values");

@@ -144,8 +144,7 @@ static inline void ctygl_count_line(CTYGLParser *parser)
 
 /**
  * True for the characters that may not appear unescaped inside simple strings,
- * identifier bodies aside. '#' is missing on purpose: it only starts a comment
- * where a value may start, and is ordinary text anywhere else.
+ * identifier bodies aside. '(' ends the value where a comment starts.
  */
 static inline int ctygl_is_special(char c)
 {
@@ -182,7 +181,16 @@ size_t ctygl_utf8_encode(uint32_t code_point, char *out);
 int ctygl_escape_decode(CTYGLParser *parser, const char **cursor, const char *end,
                         char **out);
 
-/** Field identifier up to its ':', which is consumed. Trims outer whitespace. */
+/**
+ * Skips the comment opening at the cursor, nested parentheses included, and
+ * keeps the line counters in step. 0 on a malformed comment.
+ */
+int ctygl_skip_comment(CTYGLParser *parser);
+
+/**
+ * Field identifier up to its ':', which is consumed. Comments count as blanks;
+ * outer blanks are trimmed and inner runs collapsed into one space.
+ */
 int ctygl_scan_identifier(CTYGLParser *parser, CTYGLString *out);
 
 /** Simple (unquoted) string, also used for number suffixes. */

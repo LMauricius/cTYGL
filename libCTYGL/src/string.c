@@ -39,6 +39,53 @@ static int read_hex(const char **cursor, const char *end, int count, uint32_t *v
     return 1;
 }
 
+/*
+ * Finds the end of the comment opening at c, without side effects, so the
+ * identifier scanner can walk the same comment twice (measure, then copy).
+ * Returns the byte past the matching ')', or NULL with *bad and *why set.
+ */
+static const char *match_comment(const char *c, const char *end, const char **bad,
+                                 const char **why)
+{
+    const char *open = c;
+    const char *t;
+    size_t depth = 1;
+    int multiline;
+
+    /* Only '(' glued to the line end opens a multiline comment; blanks between are an error. */
+    for (t = ++c; t < end && ctygl_is_blank(*t); t++)
+        ;
+    if (t > c && t < end && ctygl_is_newline(*t)) {
+        *bad = c;
+        *why = "whitespace between a multiline comment's '(' and the line end";
+        return NULL;
+    }
+    multiline = c < end && ctygl_is_newline(*c);
+
+    while (c < end) {
+        /* An escape hides the next character, but a backslash before a line end means nothing. */
+        if (*c == '\\') {
+            c += c + 1 < end && !ctygl_is_newline(c[1]) ? 2 : 1;
+            continue;
+        }
+        if (*c == '(') {
+            depth++;
+        } else if (*c == ')') {
+            if (--depth == 0)
+                return c + 1;
+        } else if (!multiline && ctygl_is_newline(*c)) {
+            *bad = c;
+            *why = "comment ends with the line";
+            return NULL;
+        }
+        c++;
+    }
+
+    *bad = open;
+    *why = "unterminated comment";
+    return NULL;
+}
+
 size_t ctygl_utf8_encode(uint32_t code_point, char *out)
 {
     if (code_point < 0x80) {
@@ -170,6 +217,73 @@ static int finish_span(CTYGLParser *parser, const char *start, const char *end,
 
 /* ------------------------------------------------------------- scanners */
 
+int ctygl_skip_comment(CTYGLParser *parser)
+{
+    const char *c = parser->cursor;
+    const char *bad;
+    const char *why;
+    const char *stop = match_comment(c, parser->end, &bad, &why);
+
+    if (!stop)
+        return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, bad, why);
+
+    /* A multiline comment carries the cursor across lines, the counters follow it. */
+    for (; c < stop; c++) {
+        if (*c == '\n' || (*c == '\r' && c[1] != '\n')) { /* c + 1 < stop: ')' ends it */
+            parser->line++;
+            parser->line_begin = c + 1;
+        }
+    }
+
+    parser->cursor = stop;
+    return 1;
+}
+
+/*
+ * Copies an identifier into the arena, normalized: escapes decoded, every run of
+ * blanks and comments collapsed into one space, outer runs dropped. Comments and
+ * collapsing only shrink the text, so the raw size is enough to reserve.
+ */
+static int finish_identifier(CTYGLParser *parser, const char *start, const char *stop,
+                             CTYGLString *out)
+{
+    char *buffer = (char *)ctygl_arena_reserve(&parser->arena, (size_t)(stop - start), 1);
+    char *o = buffer;
+    const char *c = start;
+    const char *bad;
+    const char *why;
+    int gap = 0;
+
+    if (!buffer)
+        return ctygl_fail_memory(parser);
+
+    while (c < stop) {
+        if (ctygl_is_blank(*c) || *c == '(') {
+            c = *c == '(' ? match_comment(c, stop, &bad, &why) : c + 1; /* validated already */
+            gap = o != buffer;
+            continue;
+        }
+        if (gap) {
+            *o++ = ' ';
+            gap = 0;
+        }
+        if (*c == '\\') {
+            if (!ctygl_escape_decode(parser, &c, stop, &o))
+                return 0;
+        } else {
+            *o++ = *c++;
+        }
+    }
+
+    if (o == buffer)
+        return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, start, "field name is empty");
+
+    ctygl_arena_commit(&parser->arena, buffer, (size_t)(o - buffer));
+    out->data = buffer;
+    out->size = (size_t)(o - buffer);
+    return 1;
+}
+
 int ctygl_scan_identifier(CTYGLParser *parser, CTYGLString *out)
 {
     const char *start = parser->cursor;
@@ -177,14 +291,24 @@ int ctygl_scan_identifier(CTYGLParser *parser, CTYGLString *out)
     const char *end = parser->end;
     const char *trim_begin;
     const char *trim_end;
-    int has_escape = 0;
+    int rewrite = 0; /* escapes, comments or blanks to collapse: the source span won't do */
 
     /* An identifier holds anything but a newline, up to its colon. */
     while (c < end && *c != ':' && !ctygl_is_newline(*c)) {
         if (*c == '\\') {
-            has_escape = 1;
+            rewrite = 1;
             c += 2;
+        } else if (*c == '(') {
+            rewrite = 1;
+            parser->cursor = c;
+            if (!ctygl_skip_comment(parser))
+                return 0;
+            c = parser->cursor;
+        } else if (*c == ')') {
+            return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, c, "')' without an open comment");
         } else {
+            if (*c == '\t' || (*c == ' ' && c + 1 < end && ctygl_is_blank(c[1])))
+                rewrite = 1;
             c++;
         }
     }
@@ -193,19 +317,24 @@ int ctygl_scan_identifier(CTYGLParser *parser, CTYGLString *out)
         return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, c < end ? c : end,
                           "field name is missing its ':'");
 
-    /* Whitespace around the name is not part of it. */
+    parser->cursor = c + 1; /* past the colon */
+    if (rewrite)
+        return finish_identifier(parser, start, c, out);
+
+    /* Single spaces at most: only the outer ones go, the span stays in the source. */
     trim_begin = start;
     trim_end = c;
-    while (trim_begin < trim_end && ctygl_is_blank(*trim_begin))
+    while (trim_begin < trim_end && *trim_begin == ' ')
         trim_begin++;
-    while (trim_end > trim_begin && ctygl_is_blank(trim_end[-1]))
+    while (trim_end > trim_begin && trim_end[-1] == ' ')
         trim_end--;
 
     if (trim_begin == trim_end)
         return ctygl_fail(parser, CTYGL_ERROR_SYNTAX, start, "field name is empty");
 
-    parser->cursor = c + 1; /* past the colon */
-    return finish_span(parser, trim_begin, trim_end, has_escape, out);
+    out->data = trim_begin;
+    out->size = (size_t)(trim_end - trim_begin);
+    return 1;
 }
 
 int ctygl_scan_simple(CTYGLParser *parser, CTYGLString *out)

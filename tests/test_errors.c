@@ -69,7 +69,15 @@ static void test_errors(void)
     expect_error("Key: \"\\u12\"\n", CTYGL_ERROR_ESCAPE, 1, "short unicode escape");
     expect_error("Key: \"unfinished\n", CTYGL_ERROR_SYNTAX, 1, "string cut by a newline");
     expect_error("Key: 1\"two\"\n", CTYGL_ERROR_SYNTAX, 1, "values without a space");
-    expect_error("Key: (1)\n", CTYGL_ERROR_SYNTAX, 1, "reserved parenthesis");
+    expect_error("Key: 1(note)2\n", CTYGL_ERROR_SYNTAX, 1, "values parted by a comment alone");
+    expect_error("Key: 1 (open\nB: 2\n", CTYGL_ERROR_SYNTAX, 1, "comment cut by a newline");
+    expect_error("Key: 1 ( \n  text\n)\n", CTYGL_ERROR_SYNTAX, 1,
+                 "blank after a multiline comment's parenthesis");
+    expect_error("Key: 1 (\n  (text)\n", CTYGL_ERROR_SYNTAX, 1, "unterminated comment");
+    expect_error("Key: 1 )\n", CTYGL_ERROR_SYNTAX, 1, "stray closing parenthesis");
+    expect_error("A: 1\nKey) x: 1\n", CTYGL_ERROR_SYNTAX, 2, "closing parenthesis in a name");
+    expect_error("A: 1 (\n\n) 2\nB 3\n", CTYGL_ERROR_SYNTAX, 4,
+                 "lines are counted through a multiline comment");
     expect_error("Key: 0x\n", CTYGL_ERROR_NUMBER, 1, "hexadecimal without digits");
     expect_error("Key: 1_+\n", CTYGL_ERROR_NUMBER, 1, "exponent without digits");
     expect_error("Key: \"\n      aligned\n     wrong\n     \"\n", CTYGL_ERROR_INDENT, 3,
@@ -91,7 +99,7 @@ static void test_corners(void)
     }
 
     /* Comments only, no trailing newline. */
-    document = expect_ok("# nothing here", "comment only document");
+    document = expect_ok("(nothing here)", "comment only document");
     if (document) {
         check(ctygl_dict_count(ctygl_document_root(document)) == 0, "commented out root");
         ctygl_document_free(document);
@@ -118,6 +126,14 @@ static void test_corners(void)
               "empty list");
         tuple = ctygl_dict_find_cstr(root, "E");
         check(tuple && tuple->count == 0, "empty tuple");
+        ctygl_document_free(document);
+    }
+
+    /* Blank runs in a name collapse; a colon inside a comment is not the name's end. */
+    document = expect_ok("Many \t  spaces (unit: kg) here : 1\n", "collapsed field name");
+    if (document) {
+        root = ctygl_document_root(document);
+        check(ctygl_dict_find_cstr(root, "Many spaces here") != NULL, "collapsed name is found");
         ctygl_document_free(document);
     }
 
